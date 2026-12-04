@@ -1,0 +1,1205 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>RadioFlow 24/7</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #0b0c0e;
+      --surface: #111316;
+      --surface-active: #171a1f;
+      --border: #22262d;
+      --text: #e6e8ec;
+      --muted: #7a818e;
+      --accent: #e6e8ec;
+      --accent-fg: #0b0c0e;
+      --live-dot: #7fa387;
+      --lcd-bg: #101411;
+      --lcd-pixel: #7fa387;
+      --lcd-grid: rgba(127, 163, 135, 0.07);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: var(--sans);
+      background-color: var(--bg);
+      color: var(--text);
+      padding: 14px 12px 24px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+    }
+
+    .frame {
+      width: 100%;
+      max-width: 420px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .topbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 14px;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+
+    /* Компактный визуальный эквалайзер в верхней строке */
+    .eq-bars {
+      display: inline-flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 11px;
+      padding: 0 2px;
+    }
+
+    .eq-bars span {
+      display: block;
+      width: 2px;
+      height: 2px;
+      background: var(--muted);
+      border-radius: 0.5px;
+      transition: height 0.13s ease, background-color 0.3s ease, opacity 0.3s ease;
+      opacity: 0.45;
+    }
+
+    .eq-bars.active span {
+      background: var(--live-dot);
+      opacity: 0.95;
+    }
+
+    .signal {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--muted);
+      transition: background-color 0.3s ease;
+    }
+
+    @keyframes led-pulse {
+      0%, 100% {
+        opacity: 1;
+        box-shadow: 0 0 6px rgba(127, 163, 135, 0.55);
+      }
+      50% {
+        opacity: 0.25;
+        box-shadow: 0 0 0 rgba(127, 163, 135, 0);
+      }
+    }
+
+    .signal.live .dot {
+      background: var(--live-dot);
+      animation: led-pulse 3.4s ease-in-out infinite;
+    }
+
+    .signal.live {
+      color: var(--text);
+    }
+
+    .main-panel {
+      padding: 16px 14px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .meta-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+
+    /* Строка жанра + бегущая строка трека + кнопка копирования */
+    .title-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .genre-title {
+      font-size: 22px;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      line-height: 1.15;
+      color: var(--text);
+      flex-shrink: 0;
+    }
+
+    .track-bar {
+      flex: 1;
+      min-width: 0;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 0 4px 0 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 3px;
+    }
+
+    .marquee-viewport {
+      flex: 1;
+      min-width: 0;
+      overflow: hidden;
+      white-space: nowrap;
+      position: relative;
+    }
+
+    .marquee-text {
+      display: inline-block;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text);
+      will-change: transform;
+    }
+
+    .marquee-text.scrolling {
+      animation: track-marquee var(--marquee-dur, 8s) linear infinite;
+    }
+
+    @keyframes track-marquee {
+      0%, 15% {
+        transform: translateX(0);
+      }
+      85%, 100% {
+        transform: translateX(var(--marquee-dist, 0px));
+      }
+    }
+
+    .copy-btn {
+      width: 22px;
+      height: 22px;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: transparent;
+      border: 1px solid transparent;
+      border-radius: 2px;
+      color: var(--muted);
+      cursor: pointer;
+      transition: color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .copy-btn:active {
+      border-color: var(--border);
+      color: var(--text);
+    }
+
+    .copy-btn.copied {
+      color: var(--live-dot);
+    }
+
+    .station-name {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 18px;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .play-btn {
+      min-width: 82px;
+      height: 40px;
+      border: 1px solid var(--accent);
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-radius: 3px;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+    }
+
+    .play-btn.playing {
+      background: transparent;
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .play-btn:active {
+      opacity: 0.75;
+    }
+
+    .status-readout {
+      flex: 1;
+      min-width: 0;
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.02em;
+      color: var(--muted);
+      line-height: 1.3;
+    }
+
+    /* Горизонтальный регулятор громкости */
+    .vol-unit {
+      width: 88px;
+      height: 40px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      user-select: none;
+    }
+
+    .vol-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--mono);
+      font-size: 9px;
+      letter-spacing: 0.08em;
+      color: var(--muted);
+      text-transform: uppercase;
+      line-height: 1;
+    }
+
+    .vol-val {
+      color: var(--text);
+    }
+
+    .vol-slot {
+      width: 100%;
+      height: 25px;
+      background: #060708;
+      border: 1px solid var(--border);
+      border-radius: 2px;
+      padding: 2px 3px;
+      box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.85);
+      cursor: ew-resize;
+      touch-action: none;
+      position: relative;
+    }
+
+    .vol-wheel {
+      width: 100%;
+      height: 100%;
+      border-radius: 1px;
+      position: relative;
+      overflow: hidden;
+      background-image: repeating-linear-gradient(
+        90deg,
+        #16191f 0px,
+        #16191f 2px,
+        #444b59 3px,
+        #0f1115 4px
+      );
+      background-position-x: 0px;
+    }
+
+    .vol-wheel::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(
+        90deg,
+        rgba(5, 6, 8, 0.92) 0%,
+        rgba(255, 255, 255, 0.05) 22%,
+        rgba(255, 255, 255, 0.16) 50%,
+        rgba(255, 255, 255, 0.05) 78%,
+        rgba(5, 6, 8, 0.92) 100%
+      );
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.14),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.85);
+      pointer-events: none;
+    }
+
+    .section-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 14px;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .day-row {
+      display: grid;
+      grid-template-columns: 26px 1fr auto;
+      align-items: center;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 13px;
+      cursor: pointer;
+      border-left: 2px solid transparent;
+      transition: background 0.12s ease;
+    }
+
+    .day-row:active {
+      background: var(--surface-active);
+    }
+
+    .day-row.active {
+      background: var(--surface-active);
+      border-left-color: var(--text);
+    }
+
+    .day-num {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .day-name {
+      color: var(--muted);
+    }
+
+    .day-row.active .day-name {
+      color: var(--text);
+      font-weight: 500;
+    }
+
+    .day-genre {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .day-row.active .day-genre {
+      color: var(--text);
+    }
+
+    /* Нижний дисплей Nokia 3310 Snake */
+    .aux-panel {
+      padding: 10px 14px 12px;
+      background: #0d0f12;
+    }
+
+    .lcd-bezel {
+      border: 1px solid var(--border);
+      background: var(--lcd-bg);
+      border-radius: 3px;
+      padding: 6px;
+      box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.9);
+    }
+
+    #snakeCanvas {
+      display: block;
+      width: 100%;
+      height: 112px;
+      image-rendering: pixelated;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="frame">
+    <div class="topbar">
+      <span>RADIOFLOW // 24-7</span>
+      <div class="eq-bars" id="eqBars" aria-hidden="true">
+        <span></span>
+        <span></span>
+        <span></span>
+        <span></span>
+        <span></span>
+        <span></span>
+      </div>
+      <span class="signal" id="signalBadge">
+        <span class="dot"></span>
+        <span id="signalText">STANDBY</span>
+      </span>
+    </div>
+
+    <div class="main-panel">
+      <div class="meta-row">
+        <span id="todayBadge">ЗАГРУЗКА</span>
+        <span id="channelCode">CH-01</span>
+      </div>
+
+      <div class="title-row">
+        <div class="genre-title" id="genreTitle">—</div>
+        <div class="track-bar">
+          <div class="marquee-viewport" id="marqueeViewport">
+            <span class="marquee-text" id="trackText">Ожидание данных потока</span>
+          </div>
+          <button class="copy-btn" id="copyBtn" title="Копировать название" aria-label="Копировать название">
+            <svg id="copyIcon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter">
+              <rect x="9" y="9" width="13" height="13"></rect>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="station-name" id="stationName">Поток 1</div>
+
+      <div class="controls">
+        <button class="play-btn" id="playBtn">PLAY</button>
+        <div class="status-readout" id="statusText">Ожидание запуска</div>
+
+        <div class="vol-unit" title="Громкость">
+          <div class="vol-header">
+            <span>VOLUME</span>
+            <span class="vol-val" id="volValue">85%</span>
+          </div>
+          <div class="vol-slot" id="volSlot">
+            <div class="vol-wheel" id="volWheel"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section-header">
+      <span>Сетка вещания</span>
+      <span>7 CH</span>
+    </div>
+    <div id="scheduleList"></div>
+
+    <div class="section-header">
+      <span>AUX MONITOR // AUTO-3310</span>
+      <span id="snakeScore">PTS 000</span>
+    </div>
+    <div class="aux-panel">
+      <div class="lcd-bezel">
+        <canvas id="snakeCanvas"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const SCHEDULE = {
+      1: {
+        code: "CH-01",
+        day: "Понедельник",
+        genre: "Techno",
+        station: "Поток 1",
+        fallbackTrack: "RauteMusik.FM — Techno Channel [192 kbps]",
+        url: "https://streams.rautemusik.fm/techno/mp3-192/?ref=radiobrowser"
+      },
+      2: {
+        code: "CH-02",
+        day: "Вторник",
+        genre: "Industrial",
+        station: "Поток 2",
+        fallbackTrack: "0N Gothic — Industrial & Darkwave Stream",
+        url: "https://0n-gothic.radionetz.de/0n-gothic.mp3"
+      },
+      3: {
+        code: "CH-03",
+        day: "Среда",
+        genre: "Experimental",
+        station: "Поток 3",
+        fallbackTrack: "MDK Band — Experimental Audio Broadcast",
+        url: "https://radio.mdkband.com/stream.mp3"
+      },
+      4: {
+        code: "CH-04",
+        day: "Четверг",
+        genre: "Metal",
+        station: "Поток 4",
+        fallbackTrack: "IPSTM Stream — Extreme & Black Metal",
+        url: "https://srv8.ipstm.net:32224/stream"
+      },
+      5: {
+        code: "CH-05",
+        day: "Пятница",
+        genre: "DNB",
+        station: "Поток 5",
+        fallbackTrack: "TechnoLovers.FM — Drum & Bass Session",
+        url: "https://stream.technolovers.fm/drummnbass?ref=radiobrowser"
+      },
+      6: {
+        code: "CH-06",
+        day: "Суббота",
+        genre: "Jazz",
+        station: "Поток 6",
+        fallbackTrack: "MediaCP EU — Classic & Instrumental Jazz",
+        url: "https://mpc1.mediacp.eu:8356/stream"
+      },
+      0: {
+        code: "CH-07",
+        day: "Воскресенье",
+        genre: "Ambient",
+        station: "Поток 7",
+        fallbackTrack: "Stereoscenic — Ambient Soundscapes [ASP-H]",
+        url: "https://radio.stereoscenic.com/asp-h"
+      }
+    };
+
+    const tg = window.Telegram?.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+      if (tg.setHeaderColor) tg.setHeaderColor("#0b0c0e");
+      if (tg.setBackgroundColor) tg.setBackgroundColor("#0b0c0e");
+    }
+
+    const DISPLAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
+    const todayIndex = new Date().getDay();
+    let activeDayIndex = todayIndex;
+
+    const genreTitle = document.getElementById("genreTitle");
+    const stationName = document.getElementById("stationName");
+    const todayBadge = document.getElementById("todayBadge");
+    const channelCode = document.getElementById("channelCode");
+    const playBtn = document.getElementById("playBtn");
+    const statusText = document.getElementById("statusText");
+    const scheduleList = document.getElementById("scheduleList");
+    const signalBadge = document.getElementById("signalBadge");
+    const signalText = document.getElementById("signalText");
+    const eqBarsContainer = document.getElementById("eqBars");
+    const eqBarSpans = Array.from(eqBarsContainer.querySelectorAll("span"));
+
+    const marqueeViewport = document.getElementById("marqueeViewport");
+    const trackTextEl = document.getElementById("trackText");
+    const copyBtn = document.getElementById("copyBtn");
+    const copyIcon = document.getElementById("copyIcon");
+
+    const volSlot = document.getElementById("volSlot");
+    const volWheel = document.getElementById("volWheel");
+    const volValue = document.getElementById("volValue");
+
+    const audio = new Audio();
+    audio.preload = "none";
+    let isPlaying = false;
+    let currentTrackString = "";
+    let metaTimer = null;
+    let eqTimer = null;
+
+    // Визуальный эквалайзер
+    const BAND_WEIGHTS = [0.75, 1.0, 0.9, 0.95, 0.8, 0.65];
+
+    function updateEqualizerFrame() {
+      if (!isPlaying || currentVolume === 0) {
+        eqBarsContainer.classList.remove("active");
+        eqBarSpans.forEach(bar => {
+          bar.style.height = "2px";
+        });
+        return;
+      }
+
+      eqBarsContainer.classList.add("active");
+      const levelFactor = 0.35 + currentVolume * 0.65;
+      eqBarSpans.forEach((bar, idx) => {
+        const energy = 0.25 + Math.random() * 0.75;
+        const h = Math.max(2, Math.round(2 + 9 * energy * BAND_WEIGHTS[idx] * levelFactor));
+        bar.style.height = `${h}px`;
+      });
+    }
+
+    function startEqualizer() {
+      clearInterval(eqTimer);
+      updateEqualizerFrame();
+      eqTimer = setInterval(updateEqualizerFrame, 140);
+    }
+
+    function stopEqualizer() {
+      clearInterval(eqTimer);
+      eqBarsContainer.classList.remove("active");
+      eqBarSpans.forEach(bar => {
+        bar.style.height = "2px";
+      });
+    }
+
+    // Управление бегущей строкой трека
+    function updateTrackMarquee(text) {
+      currentTrackString = text;
+      trackTextEl.classList.remove("scrolling");
+      trackTextEl.style.removeProperty("--marquee-dist");
+      trackTextEl.style.removeProperty("--marquee-dur");
+      trackTextEl.textContent = text;
+
+      requestAnimationFrame(() => {
+        const overflow = trackTextEl.scrollWidth - marqueeViewport.clientWidth;
+        if (overflow > 4) {
+          const dist = -(overflow + 10);
+          const dur = Math.max(6, Math.abs(dist) / 24);
+          trackTextEl.style.setProperty("--marquee-dist", `${dist}px`);
+          trackTextEl.style.setProperty("--marquee-dur", `${dur.toFixed(1)}s`);
+          trackTextEl.classList.add("scrolling");
+        }
+      });
+    }
+
+    window.addEventListener("resize", () => {
+      if (currentTrackString) updateTrackMarquee(currentTrackString);
+    });
+
+    // Попытка опроса Icecast status-json.xsl
+    async function pollStreamMetadata() {
+      const current = SCHEDULE[activeDayIndex];
+      try {
+        const u = new URL(current.url);
+        const statusUrl = `${u.origin}/status-json.xsl`;
+        const controller = new AbortController();
+        const tid = setTimeout(() => controller.abort(), 3500);
+        const res = await fetch(statusUrl, { signal: controller.signal });
+        clearTimeout(tid);
+
+        if (res.ok) {
+          const data = await res.json();
+          const sources = data?.icestats?.source;
+          const list = Array.isArray(sources) ? sources : sources ? [sources] : [];
+          const mount = u.pathname.replace(/\/$/, "");
+          const match = list.find(s => (s.listenurl || "").includes(mount)) || list[0];
+          const title = match?.title || match?.yp_currently_playing;
+          if (title && typeof title === "string" && title.trim().length > 1) {
+            if (title.trim() !== currentTrackString) {
+              updateTrackMarquee(title.trim());
+            }
+            return;
+          }
+        }
+      } catch (_) {
+        // Ограничение CORS сервера станции — используется резервная строка
+      }
+      if (!currentTrackString || currentTrackString === "Ожидание данных потока") {
+        updateTrackMarquee(current.fallbackTrack);
+      }
+    }
+
+    // Копирование названия трека
+    const ICON_COPY = `<rect x="9" y="9" width="13" height="13"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>`;
+    const ICON_CHECK = `<polyline points="20 6 9 17 4 12"></polyline>`;
+    let copyResetTimer = null;
+
+    copyBtn.addEventListener("click", async () => {
+      if (!currentTrackString) return;
+      try {
+        await navigator.clipboard.writeText(currentTrackString);
+      } catch (_) {
+        const ta = document.createElement("textarea");
+        ta.value = currentTrackString;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+
+      tg?.HapticFeedback?.notificationOccurred("success");
+      copyBtn.classList.add("copied");
+      copyIcon.innerHTML = ICON_CHECK;
+      clearTimeout(copyResetTimer);
+      copyResetTimer = setTimeout(() => {
+        copyBtn.classList.remove("copied");
+        copyIcon.innerHTML = ICON_COPY;
+      }, 1500);
+    });
+
+    // Регулятор громкости
+    const savedVol = parseFloat(localStorage.getItem("rf_volume"));
+    let currentVolume = !Number.isNaN(savedVol) ? Math.min(1, Math.max(0, savedVol)) : 0.85;
+    let wheelOffset = currentVolume * 140;
+    let lastHapticStep = Math.round(currentVolume * 10);
+
+    function applyVolume(vol, withHaptic = false) {
+      currentVolume = Math.min(1, Math.max(0, vol));
+      audio.volume = currentVolume;
+      audio.muted = currentVolume === 0;
+
+      const pct = Math.round(currentVolume * 100);
+      volValue.textContent = `${pct}%`;
+      volWheel.style.backgroundPositionX = `${wheelOffset}px`;
+      localStorage.setItem("rf_volume", currentVolume.toFixed(2));
+
+      if (isPlaying) {
+        updateEqualizerFrame();
+      }
+
+      if (withHaptic) {
+        const step = Math.round(currentVolume * 10);
+        if (step !== lastHapticStep) {
+          lastHapticStep = step;
+          tg?.HapticFeedback?.selectionChanged();
+        }
+      }
+    }
+
+    let isDraggingVol = false;
+    let lastPointerX = 0;
+
+    volSlot.addEventListener("pointerdown", (e) => {
+      isDraggingVol = true;
+      lastPointerX = e.clientX;
+      volSlot.setPointerCapture(e.pointerId);
+    });
+
+    volSlot.addEventListener("pointermove", (e) => {
+      if (!isDraggingVol) return;
+      const dx = e.clientX - lastPointerX;
+      lastPointerX = e.clientX;
+      wheelOffset += dx * 1.4;
+      applyVolume(currentVolume + dx / 110, true);
+    });
+
+    const endVolDrag = (e) => {
+      if (!isDraggingVol) return;
+      isDraggingVol = false;
+      if (volSlot.hasPointerCapture(e.pointerId)) {
+        volSlot.releasePointerCapture(e.pointerId);
+      }
+    };
+
+    volSlot.addEventListener("pointerup", endVolDrag);
+    volSlot.addEventListener("pointercancel", endVolDrag);
+
+    volSlot.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 || e.deltaX > 0 ? 0.05 : -0.05;
+      wheelOffset += delta * 140;
+      applyVolume(currentVolume + delta, true);
+    }, { passive: false });
+
+    applyVolume(currentVolume, false);
+
+    function setLiveState(live) {
+      if (live) {
+        signalBadge.classList.add("live");
+        signalText.textContent = "LIVE";
+        playBtn.classList.add("playing");
+        playBtn.textContent = "STOP";
+        startEqualizer();
+      } else {
+        signalBadge.classList.remove("live");
+        signalText.textContent = "STANDBY";
+        playBtn.classList.remove("playing");
+        playBtn.textContent = "PLAY";
+        stopEqualizer();
+      }
+    }
+
+    function renderUI() {
+      const current = SCHEDULE[activeDayIndex];
+      const suffix = activeDayIndex === todayIndex ? " / СЕГОДНЯ" : "";
+      todayBadge.textContent = `${current.day}${suffix}`;
+      channelCode.textContent = current.code;
+      genreTitle.textContent = current.genre;
+      stationName.textContent = current.station;
+      updateTrackMarquee(current.fallbackTrack);
+
+      scheduleList.innerHTML = "";
+      DISPLAY_ORDER.forEach((dayNum, idx) => {
+        const item = SCHEDULE[dayNum];
+        const row = document.createElement("div");
+        row.className = "day-row" + (dayNum === activeDayIndex ? " active" : "");
+        const num = String(idx + 1).padStart(2, "0");
+        row.innerHTML = `
+          <span class="day-num">${num}</span>
+          <span class="day-name">${item.day}</span>
+          <span class="day-genre">${item.genre}</span>
+        `;
+        row.addEventListener("click", () => {
+          tg?.HapticFeedback?.selectionChanged();
+          activeDayIndex = dayNum;
+          renderUI();
+          startStream();
+        });
+        scheduleList.appendChild(row);
+      });
+    }
+
+    function updateMediaSession() {
+      const current = SCHEDULE[activeDayIndex];
+      if ("mediaSession" in navigator) {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: currentTrackString || current.genre,
+          artist: current.station,
+          album: "RadioFlow 24/7"
+        });
+        navigator.mediaSession.setActionHandler("play", startStream);
+        navigator.mediaSession.setActionHandler("pause", stopStream);
+        navigator.mediaSession.setActionHandler("stop", stopStream);
+      }
+    }
+
+    function startStream() {
+      const current = SCHEDULE[activeDayIndex];
+      if (!current.url.startsWith("https://")) {
+        statusText.textContent = "Ошибка протокола: https://";
+        setLiveState(false);
+        isPlaying = false;
+        return;
+      }
+
+      statusText.textContent = "Подключение...";
+      playBtn.textContent = "...";
+
+      audio.pause();
+      audio.src = current.url;
+      audio.volume = currentVolume;
+      audio.muted = currentVolume === 0;
+      audio.load();
+
+      clearInterval(metaTimer);
+
+      audio.play()
+        .then(() => {
+          isPlaying = true;
+          setLiveState(true);
+          statusText.textContent = "Трансляция активна";
+          pollStreamMetadata();
+          metaTimer = setInterval(pollStreamMetadata, 20000);
+          updateMediaSession();
+        })
+        .catch(() => {
+          isPlaying = false;
+          setLiveState(false);
+          statusText.textContent = "Поток недоступен";
+        });
+    }
+
+    function stopStream() {
+      clearInterval(metaTimer);
+      audio.pause();
+      audio.src = "";
+      audio.load();
+      isPlaying = false;
+      setLiveState(false);
+      statusText.textContent = "Эфир остановлен";
+    }
+
+    playBtn.addEventListener("click", () => {
+      tg?.HapticFeedback?.impactOccurred("light");
+      if (isPlaying) {
+        stopStream();
+      } else {
+        startStream();
+      }
+    });
+
+    audio.addEventListener("waiting", () => {
+      if (isPlaying) statusText.textContent = "Буферизация...";
+    });
+
+    audio.addEventListener("playing", () => {
+      statusText.textContent = "Трансляция активна";
+    });
+
+    renderUI();
+
+    // =====================================================================
+    // АВТОНОМНЫЙ МОДУЛЬ SNAKE-3310 (ТОЛЬКО НАБЛЮДЕНИЕ)
+    // =====================================================================
+    (function initAutoSnake() {
+      const canvas = document.getElementById("snakeCanvas");
+      const scoreEl = document.getElementById("snakeScore");
+      const ctx = canvas.getContext("2d");
+
+      const COLS = 32;
+      const ROWS = 11;
+      const CELL = 10;
+      canvas.width = COLS * CELL;
+      canvas.height = ROWS * CELL;
+
+      const COLOR_PIXEL = "#7fa387";
+      const COLOR_DIM = "rgba(127, 163, 135, 0.06)";
+      const COLOR_BG = "#101411";
+
+      let snake = [];
+      let dir = { x: 1, y: 0 };
+      let food = { x: 20, y: 5, bonus: false };
+      let obstacles = [];
+      let score = 0;
+      let foodsEaten = 0;
+      let obstacleCycle = 0;
+      let blinkFrames = 0;
+
+      const keyOf = (x, y) => `${x},${y}`;
+
+      function isOccupied(x, y, ignoreTail = false) {
+        const limit = ignoreTail ? snake.length - 1 : snake.length;
+        for (let i = 0; i < limit; i++) {
+          if (snake[i].x === x && snake[i].y === y) return true;
+        }
+        for (let i = 0; i < obstacles.length; i++) {
+          if (obstacles[i].x === x && obstacles[i].y === y) return true;
+        }
+        return false;
+      }
+
+      function spawnObstacles() {
+        obstacles = [];
+        const count = 2 + Math.floor(Math.random() * 4);
+        const head = snake[0];
+        let attempts = 0;
+        while (obstacles.length < count && attempts < 80) {
+          attempts++;
+          const ox = 1 + Math.floor(Math.random() * (COLS - 2));
+          const oy = 1 + Math.floor(Math.random() * (ROWS - 2));
+          const nearHead = Math.abs(ox - head.x) <= 2 && Math.abs(oy - head.y) <= 2;
+          const onFood = ox === food.x && oy === food.y;
+          if (!nearHead && !onFood && !isOccupied(ox, oy, false)) {
+            obstacles.push({ x: ox, y: oy });
+          }
+        }
+      }
+
+      function spawnFood() {
+        let attempts = 0;
+        while (attempts < 150) {
+          attempts++;
+          const fx = Math.floor(Math.random() * COLS);
+          const fy = Math.floor(Math.random() * ROWS);
+          if (!isOccupied(fx, fy, false)) {
+            food = {
+              x: fx,
+              y: fy,
+              bonus: foodsEaten > 0 && foodsEaten % 5 === 0
+            };
+            return;
+          }
+        }
+      }
+
+      function resetSnake() {
+        snake = [
+          { x: 6, y: 5 },
+          { x: 5, y: 5 },
+          { x: 4, y: 5 },
+          { x: 3, y: 5 }
+        ];
+        dir = { x: 1, y: 0 };
+        score = 0;
+        foodsEaten = 0;
+        obstacles = [];
+        updateScore();
+        spawnFood();
+        spawnObstacles();
+      }
+
+      function updateScore() {
+        scoreEl.textContent = `PTS ${String(score).padStart(3, "0")}`;
+      }
+
+      function countReachable(startX, startY, blockedSet, maxCap = 60) {
+        const visited = new Set([keyOf(startX, startY)]);
+        const queue = [{ x: startX, y: startY }];
+        let count = 0;
+
+        while (queue.length > 0 && count < maxCap) {
+          const cur = queue.shift();
+          count++;
+          const dirs = [
+            { x: 1, y: 0 }, { x: -1, y: 0 },
+            { x: 0, y: 1 }, { x: 0, y: -1 }
+          ];
+          for (const d of dirs) {
+            const nx = cur.x + d.x;
+            const ny = cur.y + d.y;
+            if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) continue;
+            const k = keyOf(nx, ny);
+            if (!visited.has(k) && !blockedSet.has(k)) {
+              visited.add(k);
+              queue.push({ x: nx, y: ny });
+            }
+          }
+        }
+        return count;
+      }
+
+      function findNextDirection() {
+        const head = snake[0];
+        const blocked = new Set();
+        for (let i = 0; i < snake.length - 1; i++) {
+          blocked.add(keyOf(snake[i].x, snake[i].y));
+        }
+        for (const obs of obstacles) {
+          blocked.add(keyOf(obs.x, obs.y));
+        }
+
+        const dirs = [
+          { x: 1, y: 0 }, { x: -1, y: 0 },
+          { x: 0, y: 1 }, { x: 0, y: -1 }
+        ];
+
+        const queue = [{ x: head.x, y: head.y, firstDir: null }];
+        const visited = new Set([keyOf(head.x, head.y)]);
+
+        while (queue.length > 0) {
+          const cur = queue.shift();
+          if (cur.x === food.x && cur.y === food.y && cur.firstDir) {
+            const nextX = head.x + cur.firstDir.x;
+            const nextY = head.y + cur.firstDir.y;
+            const space = countReachable(nextX, nextY, blocked, snake.length + 6);
+            if (space >= Math.min(snake.length, 14)) {
+              return cur.firstDir;
+            }
+            break;
+          }
+
+          for (const d of dirs) {
+            const nx = cur.x + d.x;
+            const ny = cur.y + d.y;
+            if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) continue;
+            const k = keyOf(nx, ny);
+            if (!visited.has(k) && !blocked.has(k)) {
+              visited.add(k);
+              queue.push({
+                x: nx,
+                y: ny,
+                firstDir: cur.firstDir || d
+              });
+            }
+          }
+        }
+
+        let bestDir = null;
+        let maxSpace = -1;
+        for (const d of dirs) {
+          const nx = head.x + d.x;
+          const ny = head.y + d.y;
+          if (nx < 0 || nx >= COLS || ny < 0 || ny >= ROWS) continue;
+          if (blocked.has(keyOf(nx, ny))) continue;
+          const space = countReachable(nx, ny, blocked, 80);
+          if (space > maxSpace) {
+            maxSpace = space;
+            bestDir = d;
+          }
+        }
+        return bestDir || dir;
+      }
+
+      function step() {
+        if (blinkFrames > 0) {
+          blinkFrames--;
+          if (blinkFrames === 0) resetSnake();
+          draw();
+          return;
+        }
+
+        dir = findNextDirection();
+        const nextHead = {
+          x: snake[0].x + dir.x,
+          y: snake[0].y + dir.y
+        };
+
+        const hitWall = nextHead.x < 0 || nextHead.x >= COLS || nextHead.y < 0 || nextHead.y >= ROWS;
+        const willEat = nextHead.x === food.x && nextHead.y === food.y;
+
+        if (hitWall || isOccupied(nextHead.x, nextHead.y, !willEat)) {
+          blinkFrames = 6;
+          draw();
+          return;
+        }
+
+        snake.unshift(nextHead);
+
+        if (willEat) {
+          score += food.bonus ? 30 : 10;
+          foodsEaten++;
+          updateScore();
+          if (foodsEaten % 3 === 0) {
+            spawnObstacles();
+          }
+          spawnFood();
+        } else {
+          snake.pop();
+        }
+
+        obstacleCycle++;
+        if (obstacleCycle >= 75) {
+          obstacleCycle = 0;
+          spawnObstacles();
+        }
+
+        draw();
+      }
+
+      function draw() {
+        ctx.fillStyle = COLOR_BG;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+        ctx.fillStyle = COLOR_DIM;
+        for (let x = 0; x < COLS; x++) {
+          for (let y = 0; y < ROWS; y++) {
+            ctx.fillRect(x * CELL + 1, y * CELL + 1, CELL - 2, CELL - 2);
+          }
+        }
+
+        ctx.fillStyle = COLOR_PIXEL;
+        for (const obs of obstacles) {
+          const px = obs.x * CELL;
+          const py = obs.y * CELL;
+          ctx.fillRect(px + 1, py + 1, CELL - 2, CELL - 2);
+          ctx.fillStyle = COLOR_BG;
+          ctx.fillRect(px + 3, py + 3, CELL - 6, CELL - 6);
+          ctx.fillStyle = COLOR_PIXEL;
+          ctx.fillRect(px + 4, py + 4, CELL - 8, CELL - 8);
+        }
+
+        const fx = food.x * CELL;
+        const fy = food.y * CELL;
+        ctx.fillStyle = COLOR_PIXEL;
+        if (food.bonus) {
+          ctx.fillRect(fx + 1, fy + 1, CELL - 2, CELL - 2);
+          ctx.fillStyle = COLOR_BG;
+          ctx.fillRect(fx + 3, fy + 3, CELL - 6, CELL - 6);
+        } else {
+          ctx.fillRect(fx + 4, fy + 1, 2, 3);
+          ctx.fillRect(fx + 4, fy + 6, 2, 3);
+          ctx.fillRect(fx + 1, fy + 4, 3, 2);
+          ctx.fillRect(fx + 6, fy + 4, 3, 2);
+        }
+
+        if (blinkFrames % 2 === 0) {
+          for (let i = 0; i < snake.length; i++) {
+            const seg = snake[i];
+            const sx = seg.x * CELL;
+            const sy = seg.y * CELL;
+            ctx.fillStyle = COLOR_PIXEL;
+            if (i === 0) {
+              ctx.fillRect(sx + 1, sy + 1, CELL - 2, CELL - 2);
+            } else {
+              ctx.fillRect(sx + 1, sy + 1, CELL - 2, CELL - 2);
+              ctx.fillStyle = COLOR_BG;
+              ctx.fillRect(sx + 4, sy + 4, 2, 2);
+            }
+          }
+        }
+      }
+
+      resetSnake();
+      draw();
+      setInterval(step, 145);
+    })();
+  </script>
+</body>
+</html>
